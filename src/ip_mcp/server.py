@@ -66,15 +66,16 @@ def build_server() -> tuple[FastMCP, JpoClient]:
     mount_path = os.getenv("MCP_MOUNT_PATH", "").rstrip("/")
 
     # ----- OAuth setup (optional) -----
-    # When MCP_OAUTH_MASTER_PASSWORD + MCP_OAUTH_ISSUER_URL are both set,
+    # When MCP_OAUTH_MASTER_PASSWORD (or _HASH) + MCP_OAUTH_ISSUER_URL are both set,
     # the SDK auto-generates /authorize, /token, /register, /revoke, and the
     # well-known metadata endpoints. We add /consent on top via custom_route.
     master_password = os.getenv("MCP_OAUTH_MASTER_PASSWORD", "").strip()
+    master_password_hash = os.getenv("MCP_OAUTH_MASTER_PASSWORD_HASH", "").strip()
     issuer_url = os.getenv("MCP_OAUTH_ISSUER_URL", "").strip()
     db_path = os.getenv("MCP_OAUTH_DB_PATH", "/app/data/oauth.db").strip()
     auth_provider = None
     auth_settings = None
-    if master_password and issuer_url:
+    if (master_password or master_password_hash) and issuer_url:
         from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 
         from .auth.provider import SqliteOAuthProvider
@@ -82,6 +83,7 @@ def build_server() -> tuple[FastMCP, JpoClient]:
         consent_url = f"{issuer_url.rstrip('/')}/consent"
         auth_provider = SqliteOAuthProvider(
             master_password=master_password,
+            master_password_hash=master_password_hash,
             consent_url=consent_url,
             db_path=db_path,
         )
@@ -91,9 +93,9 @@ def build_server() -> tuple[FastMCP, JpoClient]:
             client_registration_options=ClientRegistrationOptions(enabled=True),
         )
         log.info("OAuth 2.1 enabled, issuer=%s", issuer_url)
-    elif master_password or issuer_url:
+    elif master_password or master_password_hash or issuer_url:
         log.warning(
-            "MCP_OAUTH_MASTER_PASSWORD and MCP_OAUTH_ISSUER_URL must BOTH be set "
+            "MCP_OAUTH_MASTER_PASSWORD (or _HASH) and MCP_OAUTH_ISSUER_URL must BOTH be set "
             "to enable OAuth — running without authentication"
         )
 

@@ -1,6 +1,7 @@
 """Async HTTP client for the JPO 特許情報取得API.
 
-- OAuth2 Resource Owner Password Grant (token TTL 1h, refresh TTL 8h)
+- OAuth2 Resource Owner Password Grant (token TTL 1h, refresh TTL 8h), or the same calls made
+  by a local authentication module (JPO_BROKER_SOCKET / JPO_BROKER_ITEM) that holds the credential
 - Auto token refresh on 401 / statusCode 210 (one retry, same source)
 - Exponential backoff on statusCode 303 (server busy, same source)
 - NO automatic fallback to other data sources — see CLAUDE.md
@@ -9,11 +10,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -27,6 +30,19 @@ DEFAULT_API_BASE = "https://ip-data.jpo.go.jp"
 DEFAULT_AUTH_URL = "https://ip-data.jpo.go.jp/auth/token"
 
 _BUSY_RETRY_DELAYS = (1.0, 3.0, 9.0)  # seconds, total ≈ 13s
+_BROKER_LINE_LIMIT = 24 * 2**20  # a 12 MiB body is ~16 MiB as one base64 line
+
+
+@dataclass(frozen=True)
+class _BrokerResponse:
+    """The part of httpx.Response the client reads, filled from the module's answer."""
+
+    status_code: int
+    content: bytes
+    headers: dict[str, str]
+
+    def json(self) -> object:
+        return json.loads(self.content.decode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,9 @@ class JpoConfig:
     api_base: str = DEFAULT_API_BASE
     auth_url: str = DEFAULT_AUTH_URL
     request_timeout: float = 30.0
+    # Optional: let the authentication module hold the credential and make the calls.
+    broker_socket: str = ""
+    broker_item: str = ""
 
     @classmethod
     def from_env(cls) -> JpoConfig:
@@ -75,11 +94,17 @@ class JpoConfig:
             pre_issued_token=os.getenv("JPO_TOKEN", "").strip(),
             api_base=os.getenv("JPO_API_BASE", DEFAULT_API_BASE).rstrip("/"),
             auth_url=os.getenv("JPO_AUTH_TOKEN_URL", DEFAULT_AUTH_URL),
+            broker_socket=os.getenv("JPO_BROKER_SOCKET", "").strip(),
+            broker_item=os.getenv("JPO_BROKER_ITEM", "").strip(),
         )
 
     @property
     def has_credentials(self) -> bool:
-        return bool(self.pre_issued_token or (self.username and self.password))
+        return bool(
+            (self.broker_socket and self.broker_item)
+            or self.pre_issued_token
+            or (self.username and self.password)
+        )
 
 
 class JpoClient:
@@ -137,6 +162,43 @@ class JpoClient:
                 raise RuntimeError(f"JPO auth returned no access_token: {payload!r}")
             self._token = token
             return token
+
+    # ---- one GET, over either transport --------------------------------
+
+    async def _send(self, url: str) -> httpx.Response | _BrokerResponse:
+        if self.config.broker_socket:
+            return await self._broker_get(url)
+        token = await self._refresh_token()
+        return await self._http.get(url, headers={"Authorization": f"Bearer {token}"})
+
+    async def _broker_get(self, url: str) -> _BrokerResponse:
+        """The module adds the bearer and renews it once (401 / statusCode 210); we only relay."""
+        parts = urlsplit(url)
+        request = {
+            "op": "http",
+            "name": self.config.broker_item,
+            "method": "GET",
+            "path": parts.path + (f"?{parts.query}" if parts.query else ""),
+            "timeout_sec": int(self.config.request_timeout),
+        }
+        reader, writer = await asyncio.open_unix_connection(
+            self.config.broker_socket, limit=_BROKER_LINE_LIMIT
+        )
+        try:
+            writer.write((json.dumps(request) + "\n").encode())
+            await writer.drain()
+            answer = json.loads(await reader.readline())
+        finally:
+            writer.close()
+        if answer.get("outcome") != "granted":
+            raise RuntimeError(f"auth module: {answer.get('outcome')}: {answer.get('error', '')}")
+        if answer.get("truncated"):
+            raise RuntimeError("auth module: response exceeded its size limit")
+        return _BrokerResponse(
+            status_code=int(answer["status"]),
+            content=base64.b64decode(answer.get("body", "")),
+            headers={k.lower(): str(v) for k, v in answer.get("headers", {}).items()},
+        )
 
     # ---- GET (JSON) ----------------------------------------------------
 
@@ -267,8 +329,8 @@ class JpoClient:
     async def _do_get_raw(
         self, url: str, *, refresh_on_invalid_token: bool
     ) -> JpoRawResponse:
-        token = await self._refresh_token()
-        response = await self._http.get(url, headers={"Authorization": f"Bearer {token}"})
+        refresh_on_invalid_token &= not self.config.broker_socket  # the module renews itself
+        response = await self._send(url)
 
         if response.status_code == 401 and refresh_on_invalid_token:
             log.info("JPO returned HTTP 401, refreshing token and retrying once")
@@ -296,8 +358,8 @@ class JpoClient:
         return raw
 
     async def _do_get(self, url: str, *, refresh_on_invalid_token: bool) -> JpoResultEnvelope:
-        token = await self._refresh_token()
-        response = await self._http.get(url, headers={"Authorization": f"Bearer {token}"})
+        refresh_on_invalid_token &= not self.config.broker_socket  # the module renews itself
+        response = await self._send(url)
 
         # Token rejected at HTTP layer
         if response.status_code == 401 and refresh_on_invalid_token:

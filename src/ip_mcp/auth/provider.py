@@ -30,6 +30,8 @@ Consent flow (called by the SDK's auto-generated /authorize handler):
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import secrets
 import sqlite3
@@ -53,6 +55,27 @@ ACCESS_TOKEN_TTL_SECONDS = 3600              # 1 hour
 REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 3600   # 30 days
 AUTH_CODE_TTL_SECONDS = 600                  # 10 minutes
 CONSENT_TTL_SECONDS = 600                    # 10 minutes
+
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
+
+
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    """Return ``scrypt:N:r:p:salt-hex:hash-hex``; ':' keeps it safe inside Compose files."""
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=32
+    )
+    return f"scrypt:{SCRYPT_N}:{SCRYPT_R}:{SCRYPT_P}:{salt.hex()}:{digest.hex()}"
+
+
+def _check_password(password: str, encoded: str) -> bool:
+    _, n, r, p, salt, expected = encoded.split(":")
+    got = hashlib.scrypt(
+        password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p),
+        dklen=len(expected) // 2,
+    )
+    return hmac.compare_digest(got.hex(), expected)
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS clients (
@@ -95,13 +118,17 @@ class SqliteOAuthProvider(
     def __init__(
         self,
         *,
-        master_password: str,
+        master_password: str = "",
+        master_password_hash: str = "",
         consent_url: str,
         db_path: str | Path,
     ) -> None:
-        if not master_password:
-            raise ValueError("master_password must be non-empty")
+        if not (master_password or master_password_hash):
+            raise ValueError("master_password or master_password_hash must be non-empty")
+        if master_password_hash:  # wins over the plain value; a malformed value raises here
+            _check_password("", master_password_hash)
         self._master_password = master_password
+        self._master_password_hash = master_password_hash
         self._consent_url = consent_url
         self._db_path = str(db_path)
 
@@ -190,9 +217,11 @@ class SqliteOAuthProvider(
         it. The DB write here is a once-per-grant blocking call (microseconds),
         so we use stdlib ``sqlite3`` rather than dragging in async machinery.
         """
-        if not secrets.compare_digest(
-            password.encode(), self._master_password.encode()
-        ):
+        if self._master_password_hash:
+            ok = _check_password(password, self._master_password_hash)
+        else:
+            ok = secrets.compare_digest(password.encode(), self._master_password.encode())
+        if not ok:
             log.warning("consent rejected: wrong password (session=%s...)", session_id[:8])
             return None
         consent = self._pending_consents.pop(session_id, None)

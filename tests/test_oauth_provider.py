@@ -320,3 +320,41 @@ async def test_token_persistence_across_restart(tmp_path: Path) -> None:
     assert loaded_refresh is not None
     assert loaded_refresh.expires_at is not None
     assert loaded_refresh.expires_at > time.time() + REFRESH_TOKEN_TTL_SECONDS - 60
+
+
+def _consent(provider: SqliteOAuthProvider) -> str:
+    import asyncio
+
+    url = asyncio.run(provider.authorize(_make_client(), _make_params()))
+    return url.split("session_id=")[1]
+
+
+def test_hash_verifier_accepts_right_and_rejects_wrong_password(tmp_path: Path) -> None:
+    from ip_mcp.auth.provider import hash_password
+
+    p = SqliteOAuthProvider(
+        master_password_hash=hash_password("hunter2"),
+        consent_url="https://server.example.com/consent",
+        db_path=tmp_path / "oauth.db",
+    )
+    assert p.approve_consent(_consent(p), "wrong") is None
+    assert p.approve_consent(_consent(p), "hunter2") is not None
+
+
+def test_hash_wins_over_plain_password(tmp_path: Path) -> None:
+    from ip_mcp.auth.provider import hash_password
+
+    p = SqliteOAuthProvider(
+        master_password="plain",
+        master_password_hash=hash_password("other"),
+        consent_url="https://e/c",
+        db_path=tmp_path / "oauth.db",
+    )
+    assert p.approve_consent(_consent(p), "plain") is None
+    assert p.approve_consent(_consent(p), "other") is not None
+
+
+def test_malformed_or_missing_verifier_stops_startup(tmp_path: Path) -> None:
+    for kwargs in ({"master_password_hash": "nonsense"}, {}):
+        with pytest.raises(ValueError):
+            SqliteOAuthProvider(consent_url="https://e/c", db_path=tmp_path / "x.db", **kwargs)

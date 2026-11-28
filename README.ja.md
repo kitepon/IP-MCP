@@ -140,7 +140,7 @@ SSE クライアントでは `/sse` を登録します。Codex direct HTTP と S
 公開には Cloudflare Tunnel + Caddy (CF Origin Cert) 構成を推奨します（ホームルーターのポート開放不要、ヘアピン NAT 問題も発生しない）。Let's Encrypt + 直接 443 公開でも動きます。いずれの場合も `MCP_OAUTH_MASTER_PASSWORD` + `MCP_OAUTH_ISSUER_URL` をセットして OAuth 2.1 (DCR + PKCE + マスターパスワード認可) を有効化します。クライアントトークンは SQLite に永続化されコンテナ再起動でも生き残ります。
 
 ```env
-MCP_OAUTH_MASTER_PASSWORD=<24+ chars random>
+MCP_OAUTH_MASTER_PASSWORD=<24+ chars random>   # または MCP_OAUTH_MASTER_PASSWORD_HASH=<scrypt 照合値。.env.example 参照>
 MCP_OAUTH_ISSUER_URL=https://your-host.example.com
 # 任意: MCP_OAUTH_DB_PATH=/app/data/oauth.db
 ```
