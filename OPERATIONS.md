@@ -128,6 +128,8 @@ ssh <SSH_USER>@<DEPLOY_HOST> "cd ~/ip-mcp/logs && mv access.jsonl access-$(date 
    docker compose logs -f ip-mcp   # 起動ログ確認
    ```
 
+   パスワード本体を置きたくない場合は、`MCP_OAUTH_MASTER_PASSWORD` の代わりに照合値 `MCP_OAUTH_MASTER_PASSWORD_HASH` を置く（優先される）。`printf '%s' "$PASSWORD" | python scripts/hash_master_password.py` で作る。
+
    ⚠️ `docker compose restart` は **既存コンテナを再起動するだけで env_file を再評価しない**。`.env` を書き換えた場合は必ず `up -d`（コンテナ再作成）を使うこと。
 
 4. 動作確認: 新規クライアントを 1 つ接続して認可フローを通し、新パスワードで通ることを確認。

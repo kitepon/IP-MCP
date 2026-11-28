@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `MCP_OAUTH_MASTER_PASSWORD_HASH`: the consent page can check a typed password against a scrypt verifier, so the server no longer needs the password itself. `scripts/hash_master_password.py` makes the value. The plain variable still works.
+
 ## [v0.1.1] — 2026-05-01
 
 ### Documentation

@@ -138,7 +138,7 @@ SSE clients register `/sse`. To serve Codex direct HTTP and SSE clients from the
 For public exposure the recommended setup is Cloudflare Tunnel + Caddy (CF Origin Cert) — `cloudflared` dials out from your home network to the CF edge, so no router port forwarding is needed and hairpin NAT is a non-issue. A traditional reverse proxy with Let's Encrypt + direct 443 also works. Either way, set `MCP_OAUTH_MASTER_PASSWORD` + `MCP_OAUTH_ISSUER_URL` to enable OAuth 2.1 (DCR + PKCE + master-password consent). Issued client tokens persist to SQLite and survive container restarts.
 
 ```env
-MCP_OAUTH_MASTER_PASSWORD=<24+ chars random>
+MCP_OAUTH_MASTER_PASSWORD=<24+ chars random>   # or MCP_OAUTH_MASTER_PASSWORD_HASH=<scrypt verifier, see .env.example>
 MCP_OAUTH_ISSUER_URL=https://your-host.example.com
 # optional: MCP_OAUTH_DB_PATH=/app/data/oauth.db
 ```

@@ -7,6 +7,7 @@ This is the capacity detail of the [README architecture](../README.md) and [PLAN
 | Function | Implementation | Input → output / ownership |
 |---|---|---|
 | Serve MCP and OAuth | `server.create_server`, `server.main`, `auth/provider.SqliteOAuthProvider` | Client requests → authenticated MCP responses. `data/oauth.db` owns durable registrations and tokens; keep it across image replacement. |
+| Check the consent password | `auth/provider.hash_password`, `SqliteOAuthProvider.approve_consent`, `scripts/hash_master_password.py` | Typed password → accept/reject. The server holds either `MCP_OAUTH_MASTER_PASSWORD` (plain, standalone use) or `MCP_OAUTH_MASTER_PASSWORD_HASH` (`scrypt:N:r:p:salt-hex:hash-hex`, not reversible; wins when both are set). A malformed hash stops start-up. |
 | Obtain official data | `tools_official/*`, `jpo/client.JpoClient` | Patent identifiers → JPO JSON, in-memory ZIP bytes or signed URLs. No disk document cache is implemented. |
 | Search unofficial data | `tools_external/google_patents_search.py` | Search terms → independently labeled Google results. No disk result cache. |
 | Record calls | `access_log.log_call`, `_get_handle` | Result metadata → `ACCESS_LOG_PATH` (default `/app/logs/access.jsonl`). Planned: rotate before the next record when the active file plus that record exceeds 10 MiB; retain `.1` and `.2`. A single record can exceed the threshold. Same lock covers rotation and writing. |
@@ -17,7 +18,7 @@ This is the capacity detail of the [README architecture](../README.md) and [PLAN
 
 | Flow | Producer → processing → consumer/store | Failure and lifetime |
 |---|---|---|
-| F1 OAuth | MCP client → OAuth provider ↔ `data/oauth.db` → MCP client | Durable sole state. Capacity maintenance does not delete rows or replace the DB. |
+| F1 OAuth | MCP client → OAuth provider ↔ `data/oauth.db` → MCP client | Durable sole state. Capacity maintenance does not delete rows or replace the DB. The consent step compares the typed password with the configured value or scrypt verifier in memory; nothing about it is stored in the DB. |
 | F2 official | MCP client → official tools → JPO → official tools → MCP client | Source labels stay official; failures stay with that source. Documents are memory responses, not saved files. |
 | F3 unofficial | MCP client → external search → Google → external search → MCP client | Separate source labels and retry behavior; no fallback from F2. |
 | F4 log write | F2/F3 result metadata → `log_call` → JSONL files | Original behavior is unlimited append; this change bounds retained generations. Open/write/rotation failures warn without breaking the API response. Process termination may interrupt the last record; the reader counts malformed lines. |
