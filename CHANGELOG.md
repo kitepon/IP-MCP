@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Optional JPO transport through a local authentication module (`JPO_BROKER_SOCKET`, `JPO_BROKER_ITEM`): the module holds the JPO credential, adds the bearer and renews it once, so the process holds no JPO credential. The environment password grant stays the default.
+
 ## [v0.1.1] — 2026-05-01
 
 ### Documentation

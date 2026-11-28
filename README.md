@@ -77,7 +77,7 @@ flowchart LR
       MCP -.->|"persisted"| OAuth
     end
 
-    Official -->|"OAuth2 password grant"| JPO[("JPO Patent API")]
+    Official -->|"OAuth2 password grant (default)<br/>or via auth-module socket"| JPO[("JPO Patent API")]
     External -->|"3s spacing + 503 backoff"| GP[("Google Patents XHR")]
 
     classDef boundary stroke-dasharray: 5 5
