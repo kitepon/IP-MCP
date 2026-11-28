@@ -9,6 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `MCP_OAUTH_MASTER_PASSWORD_HASH`: the consent page can check a typed password against a scrypt verifier, so the server no longer needs the password itself. `scripts/hash_master_password.py` makes the value. The plain variable still works.
+- Optional JPO transport through a local authentication module (`JPO_BROKER_SOCKET`, `JPO_BROKER_ITEM`): the module holds the JPO credential, adds the bearer and renews it once, so the process holds no JPO credential. The environment password grant stays the default.
 
 ## [v0.1.1] — 2026-05-01
 
