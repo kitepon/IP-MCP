@@ -14,10 +14,13 @@ RUN pip install --no-cache-dir uv
 
 WORKDIR /app
 
-# Bring in metadata + lockfile + readme + source, then install in one step
+# Bring in metadata + lockfile + readme + source; dependencies come from uv.lock, not fresh resolution
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN uv pip install --system --no-cache .
+RUN uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt \
+ && uv pip install --system --no-cache -r /tmp/requirements.txt \
+ && uv pip install --system --no-cache --no-deps . \
+ && rm /tmp/requirements.txt
 
 COPY scripts/check_trust_store.py ./scripts/check_trust_store.py
 RUN python scripts/check_trust_store.py
